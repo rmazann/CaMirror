@@ -7,7 +7,7 @@ import CoreVideo
 ///
 /// Every captured frame is scaled (aspect-fill) into an internal 1280x720 buffer and kept in a
 /// short ring buffer. A 30 fps timer then picks what to output, in this priority:
-/// hidden (black) > frozen (one held frame) > loop > live, and applies the mirror flip at output time.
+/// hidden (black) > image > frozen (one held frame) > loop > live, and applies the mirror flip at output time.
 ///
 /// Loop plays either a recorded clip (up to `maxRecordingSeconds`, stored as JPEG to keep memory
 /// low) or, without a recording, the last `instantLoopSeconds` of video, repeating it from
@@ -38,6 +38,9 @@ final class FrameEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
     private var loopClip: [CIImage]?
     private var loopIndex = 0
     private var timer: DispatchSourceTimer?
+    /// The Image mode picture, already fitted onto a black 1280x720 frame (not mirrored,
+    /// so text on it stays readable).
+    private var imageFrame: CVPixelBuffer?
 
     /// Read on the capture queue to decide whether to encode frames.
     private let recordLock = NSLock()
@@ -93,7 +96,7 @@ final class FrameEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         stateQueue.async {
             let old = self.settings
             self.settings = newSettings
-            extLog.info("settings mirror=\(newSettings.mirror) frozen=\(newSettings.frozen) loop=\(newSettings.looping) hidden=\(newSettings.hidden) rec=\(newSettings.recording) hasRec=\(newSettings.hasRecording)")
+            extLog.info("settings mirror=\(newSettings.mirror) frozen=\(newSettings.frozen) loop=\(newSettings.looping) hidden=\(newSettings.hidden) image=\(newSettings.showingImage) rec=\(newSettings.recording) hasRec=\(newSettings.hasRecording)")
 
             // Recording first, so a "stop recording + start loop" update loops the new clip.
             if newSettings.recording && !old.recording { self.startRecording() }
@@ -115,6 +118,25 @@ final class FrameEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
                 self.stopCapture()
                 self.startCapture()
             }
+        }
+    }
+
+    /// Replaces the Image mode picture (`nil` removes it). Returns `false` if the data
+    /// isn't a decodable image.
+    @discardableResult
+    func setImage(_ jpeg: Data?) -> Bool {
+        stateQueue.sync {
+            guard let jpeg else { imageFrame = nil; return true }
+            guard let image = CIImage(data: jpeg, options: [.applyOrientationProperty: true]),
+                  !image.extent.isEmpty, let pool = outputPool else { return false }
+            let canvas = CGRect(x: 0, y: 0, width: width, height: height)
+            let fitted = aspectFit(image).composited(over: CIImage(color: .black).cropped(to: canvas))
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
+            guard let buffer else { return false }
+            ciContext.render(fitted, to: buffer, bounds: canvas, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            imageFrame = buffer
+            return true
         }
     }
 
@@ -238,6 +260,17 @@ final class FrameEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
             .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
     }
 
+    /// Scales the whole image to fit inside the output, centred (letterboxed).
+    private func aspectFit(_ image: CIImage) -> CIImage {
+        let extent = image.extent
+        let scale = min(CGFloat(width) / extent.width, CGFloat(height) / extent.height)
+        let transform = CGAffineTransform(translationX: (CGFloat(width) - extent.width * scale) / 2,
+                                          y: (CGFloat(height) - extent.height * scale) / 2)
+            .scaledBy(x: scale, y: scale)
+            .translatedBy(x: -extent.origin.x, y: -extent.origin.y)
+        return image.transformed(by: transform)
+    }
+
     // MARK: Loop
 
     /// Picks the clip to loop: the recorded one if any, otherwise the most recent frames.
@@ -279,6 +312,7 @@ final class FrameEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
 
     private func composeFrame() -> CVPixelBuffer? {
         if settings.hidden { return blackFrame }
+        if settings.showingImage { return imageFrame ?? blackFrame }
 
         var image: CIImage?
         if settings.frozen {

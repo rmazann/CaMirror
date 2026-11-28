@@ -58,6 +58,7 @@ struct SettingsView: View {
                 LabeledContent("Freeze", value: "⌥⌘F")
                 LabeledContent("Loop", value: "⌥⌘L")
                 LabeledContent("Record loop", value: "⌥⌘E")
+                LabeledContent("Image", value: "⌥⌘I")
                 LabeledContent("Hide", value: "⌥⌘H")
                 LabeledContent("Mirror image", value: "⌥⌘R")
                 LabeledContent("Mute microphone", value: "⌥⌘M")

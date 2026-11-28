@@ -7,6 +7,7 @@ let kOutputWidth: Int32 = 1280
 let kOutputHeight: Int32 = 720
 let kFrameRate: Int32 = 30
 let kSettingsProperty = CMIOExtensionProperty(rawValue: "4cc_\(CaMirrorShared.settingsSelector)_glob_0000")
+let kImageProperty = CMIOExtensionProperty(rawValue: "4cc_\(CaMirrorShared.imageSelector)_glob_0000")
 let extLog = Logger(subsystem: CaMirrorShared.extensionBundleID, category: "camera")
 
 // MARK: - Device
@@ -62,6 +63,8 @@ final class ExtensionStreamSource: NSObject, CMIOExtensionStreamSource {
     private let streamFormat: CMIOExtensionStreamFormat
     private let engine: FrameEngine
     private var settingsJSON = "{}"
+    /// ID of the Image mode picture the engine holds ("" = none).
+    private var imageID = ""
 
     init(localizedName: String, streamID: UUID, streamFormat: CMIOExtensionStreamFormat,
          engine: FrameEngine) {
@@ -76,7 +79,7 @@ final class ExtensionStreamSource: NSObject, CMIOExtensionStreamSource {
     var formats: [CMIOExtensionStreamFormat] { [streamFormat] }
 
     var availableProperties: Set<CMIOExtensionProperty> {
-        [.streamActiveFormatIndex, .streamFrameDuration, kSettingsProperty]
+        [.streamActiveFormatIndex, .streamFrameDuration, kSettingsProperty, kImageProperty]
     }
 
     func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
@@ -86,6 +89,10 @@ final class ExtensionStreamSource: NSObject, CMIOExtensionStreamSource {
         if properties.contains(kSettingsProperty) {
             props.setPropertyState(CMIOExtensionPropertyState(value: settingsJSON as NSString),
                                    forProperty: kSettingsProperty)
+        }
+        if properties.contains(kImageProperty) {
+            props.setPropertyState(CMIOExtensionPropertyState(value: imageID as NSString),
+                                   forProperty: kImageProperty)
         }
         return props
     }
@@ -97,6 +104,18 @@ final class ExtensionStreamSource: NSObject, CMIOExtensionStreamSource {
            let settings = try? JSONDecoder().decode(CameraSettings.self, from: data) {
             settingsJSON = json
             engine.apply(settings)
+        }
+        if let state = streamProperties.propertiesDictionary[kImageProperty],
+           let payload = state.value as? String {
+            let parts = payload.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            let id = parts.first.map(String.init) ?? ""
+            let jpeg = parts.count > 1 ? Data(base64Encoded: String(parts[1])) : nil
+            if engine.setImage(jpeg) {
+                imageID = jpeg == nil ? "" : id
+            } else {
+                imageID = ""
+            }
+            extLog.info("image set id=\(self.imageID, privacy: .public) bytes=\(jpeg?.count ?? 0)")
         }
     }
 

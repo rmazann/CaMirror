@@ -45,13 +45,35 @@ enum VirtualCameraLink {
     /// Returns `true` when the extension accepted the settings.
     @discardableResult
     static func send(_ settings: CameraSettings) -> Bool {
-        guard let stream = findStream(),
-              let data = try? JSONEncoder().encode(settings),
+        guard let data = try? JSONEncoder().encode(settings),
               let json = String(data: data, encoding: .utf8) else { return false }
-        var addr = address(fourCC(CaMirrorShared.settingsSelector))
+        return setString(json, selector: CaMirrorShared.settingsSelector)
+    }
+
+    /// Sends the Image mode picture (`nil` removes it). Returns `true` when the extension accepted it.
+    @discardableResult
+    static func sendImage(id: String, jpeg: Data?) -> Bool {
+        let payload = jpeg.map { "\(id)\n\($0.base64EncodedString())" } ?? ""
+        return setString(payload, selector: CaMirrorShared.imageSelector)
+    }
+
+    /// ID of the picture the extension currently holds ("" = none, `nil` = extension not reachable).
+    static func currentImageID() -> String? {
+        guard let stream = findStream() else { return nil }
+        var addr = address(fourCC(CaMirrorShared.imageSelector))
+        var value: Unmanaged<CFString>?
+        var used: UInt32 = 0
+        let size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard CMIOObjectGetPropertyData(stream, &addr, 0, nil, size, &used, &value) == noErr else { return nil }
+        return (value?.takeRetainedValue() as String?) ?? ""
+    }
+
+    private static func setString(_ string: String, selector: String) -> Bool {
+        guard let stream = findStream() else { return false }
+        var addr = address(fourCC(selector))
         var settable: DarwinBoolean = false
         guard CMIOObjectIsPropertySettable(stream, &addr, &settable) == noErr, settable.boolValue else { return false }
-        var value = json as CFString
+        var value = string as CFString
         let status = CMIOObjectSetPropertyData(stream, &addr, 0, nil,
                                                UInt32(MemoryLayout<CFString>.size), &value)
         return status == noErr

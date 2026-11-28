@@ -5,7 +5,7 @@
 <h1 align="center">CaMirror</h1>
 
 <p align="center">
-  A menu bar virtual camera for macOS — freeze, loop, hide or mirror your video in any app.<br>
+  A menu bar virtual camera for macOS — freeze, loop, hide, replace with a picture or mirror your video in any app.<br>
   Works with Zoom, Google Meet, Microsoft Teams, FaceTime, Slack and anything else that uses a camera.
 </p>
 
@@ -36,6 +36,7 @@ brew install --cask rmazann/tap/camirror
 | **Live** | Your real camera, passed straight through. |
 | **Freeze** | Holds the current frame. |
 | **Loop** | Repeats a clip of you. Either the last 2 seconds, or a clip you **record** (up to 15 s). |
+| **Image** | Shows a picture you choose instead of your video, e.g. a "be right back" screen. |
 | **Hide** | Sends a black frame instead of your video. |
 | **Mirror image** | Flips the video horizontally for everyone who sees it. |
 | **Mute microphone** | Mutes your Mac's default input device from the menu bar or a shortcut. |
@@ -53,17 +54,18 @@ These work system-wide, even while you're in a call:
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>F</kbd> | Freeze |
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>L</kbd> | Loop |
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>E</kbd> | Record a loop clip / stop recording |
+| <kbd>⌥</kbd><kbd>⌘</kbd><kbd>I</kbd> | Image |
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>H</kbd> | Hide |
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>R</kbd> | Mirror image |
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd> | Mute / unmute microphone |
 
-Pressing Freeze, Loop or Hide again returns to Live.
+Pressing Freeze, Loop, Image or Hide again returns to Live.
 
 ## How it works
 
 CaMirror has two parts:
 
-- **`CaMirrorCamera`** — a [CoreMediaIO camera extension](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o) (system extension). It captures your real camera with AVFoundation, applies the selected effect with Core Image and publishes the result as a virtual camera named **CaMirror Camera**. Recorded loop clips are kept in memory as JPEG frames (~25 MB for 15 s).
+- **`CaMirrorCamera`** — a [CoreMediaIO camera extension](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o) (system extension). It captures your real camera with AVFoundation, applies the selected effect with Core Image and publishes the result as a virtual camera named **CaMirror Camera**. Recorded loop clips are kept in memory as JPEG frames (~25 MB for 15 s). The Image mode picture is fitted to 1280×720 by the app and sent as a JPEG through a second custom property (`4cc_cimg_glob_0000`); it is not mirrored, so text on it stays readable.
 - **`CaMirror`** — the SwiftUI menu bar app. It installs the extension, shows the panel and preview, registers the global shortcuts (Carbon hot keys, no Accessibility permission needed), mutes the microphone through Core Audio and manages the login item with `SMAppService`.
 
 The app sends its settings to the extension as JSON through a custom CMIO stream property (`4cc_cmst_glob_0000`).

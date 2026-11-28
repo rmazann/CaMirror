@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum CameraMode: CaseIterable {
-    case live, freeze, loop, hide
+    case live, freeze, loop, image, hide
 
     var title: String {
         switch self {
         case .live: "Live"
         case .freeze: "Freeze"
         case .loop: "Loop"
+        case .image: "Image"
         case .hide: "Hide"
         }
     }
@@ -17,6 +18,7 @@ enum CameraMode: CaseIterable {
         case .live: "video"
         case .freeze: "snowflake"
         case .loop: "repeat"
+        case .image: "photo"
         case .hide: "eye.slash"
         }
     }
@@ -26,6 +28,7 @@ enum CameraMode: CaseIterable {
         case .live: "⌥⌘G"
         case .freeze: "⌥⌘F"
         case .loop: "⌥⌘L"
+        case .image: "⌥⌘I"
         case .hide: "⌥⌘H"
         }
     }
@@ -35,6 +38,7 @@ extension AppState {
     var mode: CameraMode {
         get {
             if settings.hidden { return .hide }
+            if settings.showingImage { return .image }
             if settings.frozen { return .freeze }
             if settings.looping { return .loop }
             return .live
@@ -44,6 +48,7 @@ extension AppState {
             s.frozen = newValue == .freeze
             s.looping = newValue == .loop
             s.hidden = newValue == .hide
+            s.showingImage = newValue == .image
             settings = s
         }
     }
@@ -85,9 +90,15 @@ struct MenuPanel: View {
                 .padding(.bottom, 8)
 
             ForEach(CameraMode.allCases, id: \.self) { mode in
-                ModeRow(mode: mode, selected: state.mode == mode) { state.mode = mode }
+                ModeRow(mode: mode, selected: state.mode == mode) {
+                    if mode == .image && state.image == nil { state.chooseImage() } else { state.mode = mode }
+                }
                 if mode == .loop && (state.mode == .loop || state.isRecording) {
                     LoopRecordRow()
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                if mode == .image && (state.mode == .image || state.imageError != nil) {
+                    ImageRow()
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
@@ -140,6 +151,7 @@ struct MenuPanel: View {
         .padding(.bottom, 6)
         .frame(width: 330)
         .animation(.easeOut(duration: 0.15), value: state.mode == .loop || state.isRecording)
+        .animation(.easeOut(duration: 0.15), value: state.mode == .image)
         .onAppear {
             state.refreshSources()
             preview.start()
@@ -184,6 +196,7 @@ private struct StatusBadge: View {
         case .live: .green
         case .freeze: .cyan
         case .loop: .orange
+        case .image: .purple
         case .hide: .red
         }
     }
@@ -296,6 +309,40 @@ private struct LoopRecordRow: View {
 
     static func format(_ seconds: Int) -> String {
         String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// Under "Image": the chosen picture, with buttons to change or remove it.
+private struct ImageRow: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let error = state.imageError {
+                Text(error).font(.system(size: 12)).foregroundStyle(.red).lineLimit(1)
+                Spacer()
+                SmallButton(title: "Choose…", symbol: "photo", tint: .secondary) { state.chooseImage() }
+            } else if let image = state.image {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: 20)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                Text("Shown instead of your camera")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                SmallButton(title: "Change", symbol: "photo", tint: .secondary) { state.chooseImage() }
+                SmallButton(title: nil, symbol: "trash", tint: .secondary) { state.removeImage() }
+                    .help("Remove picture")
+            } else {
+                Text("No picture chosen").font(.system(size: 12)).foregroundStyle(.tertiary)
+                Spacer()
+                SmallButton(title: "Choose…", symbol: "photo", tint: .secondary) { state.chooseImage() }
+            }
+        }
+        .padding(.leading, 44)
+        .padding(.trailing, 16)
+        .frame(height: 26)
     }
 }
 

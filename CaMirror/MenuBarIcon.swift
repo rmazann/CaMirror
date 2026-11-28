@@ -35,7 +35,7 @@ enum MenuBarIcon {
                 NSGraphicsContext.current?.compositingOperation = .sourceOver
                 slash.lineWidth = 1.5
                 slash.stroke()
-            case .freeze, .loop:
+            case .freeze, .loop, .image:
                 // Small status dot at the top-right.
                 let dot = NSRect(x: rect.maxX - 5, y: rect.maxY - 5, width: 5, height: 5)
                 NSGraphicsContext.current?.compositingOperation = .clear

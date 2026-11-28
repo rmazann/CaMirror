@@ -3,6 +3,9 @@ import AVFoundation
 import Combine
 import Carbon.HIToolbox
 import ServiceManagement
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 struct SourceCamera: Identifiable, Hashable {
     let id: String
@@ -24,6 +27,12 @@ final class AppState: ObservableObject {
     /// Length of the recorded loop clip (nil = none; Loop uses the last seconds instead).
     @Published var recordedDuration: TimeInterval?
 
+    /// The Image mode picture (already fitted to 1280x720 JPEG), kept across launches.
+    @Published private(set) var image: NSImage?
+    @Published var imageError: String?
+    private var imageJPEG: Data?
+    private var imageID = ""
+
     var isRecording: Bool { recordingStartedAt != nil }
     private var recordingLimitTimer: Timer?
 
@@ -31,6 +40,11 @@ final class AppState: ObservableObject {
     private var heartbeat: Timer?
     private var observers: [NSObjectProtocol] = []
     private static let defaultsKey = "cameraSettings"
+    private static let imageIDKey = "imageID"
+    private static var imageURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("ImageMode.jpg")
+    }
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
@@ -40,6 +54,7 @@ final class AppState: ObservableObject {
         } else {
             settings = CameraSettings()
         }
+        loadSavedImage()
         refreshSources()
         registerHotKeys()
         // Re-send periodically so a freshly (re)started extension picks up current state.
@@ -72,6 +87,7 @@ final class AppState: ObservableObject {
         HotKeys.shared.register(keyCode: kVK_ANSI_F, modifiers: mods) { [weak self] in self?.toggle(.freeze) }
         HotKeys.shared.register(keyCode: kVK_ANSI_L, modifiers: mods) { [weak self] in self?.toggle(.loop) }
         HotKeys.shared.register(keyCode: kVK_ANSI_H, modifiers: mods) { [weak self] in self?.toggle(.hide) }
+        HotKeys.shared.register(keyCode: kVK_ANSI_I, modifiers: mods) { [weak self] in self?.toggleImageMode() }
         HotKeys.shared.register(keyCode: kVK_ANSI_M, modifiers: mods) { [weak self] in self?.toggleMic() }
         HotKeys.shared.register(keyCode: kVK_ANSI_E, modifiers: mods) { [weak self] in self?.toggleRecording() }
         HotKeys.shared.register(keyCode: kVK_ANSI_R, modifiers: mods) { [weak self] in self?.settings.mirror.toggle() }
@@ -125,6 +141,84 @@ final class AppState: ObservableObject {
         settings = s
     }
 
+    // MARK: Image mode
+
+    /// Hotkey: switches to Image mode (asking for a picture if there's none yet), or back to Live.
+    func toggleImageMode() {
+        if mode == .image { mode = .live; return }
+        if image == nil { chooseImage() } else { mode = .image }
+    }
+
+    /// Asks for a picture and, if one is chosen, switches to Image mode.
+    func chooseImage() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a picture to show instead of your camera"
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        NSApp.activate()
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            guard let jpeg = Self.fittedJPEG(from: url) else {
+                self.imageError = "That file couldn't be opened as a picture."
+                return
+            }
+            self.imageError = nil
+            try? FileManager.default.createDirectory(at: Self.imageURL.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try? jpeg.write(to: Self.imageURL, options: .atomic)
+            self.setImage(jpeg, id: UUID().uuidString)
+            self.mode = .image
+        }
+    }
+
+    func removeImage() {
+        try? FileManager.default.removeItem(at: Self.imageURL)
+        setImage(nil, id: "")
+        if mode == .image { mode = .live }
+    }
+
+    private func loadSavedImage() {
+        guard let jpeg = try? Data(contentsOf: Self.imageURL) else { return }
+        setImage(jpeg, id: UserDefaults.standard.string(forKey: Self.imageIDKey) ?? UUID().uuidString)
+    }
+
+    private func setImage(_ jpeg: Data?, id: String) {
+        imageJPEG = jpeg
+        imageID = id
+        image = jpeg.flatMap { NSImage(data: $0) }
+        UserDefaults.standard.set(id, forKey: Self.imageIDKey)
+        VirtualCameraLink.sendImage(id: id, jpeg: jpeg)
+    }
+
+    /// Decodes any image file and fits it into 1280x720 as a JPEG (respecting EXIF orientation).
+    private static func fittedJPEG(from url: URL) -> Data? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: CaMirrorShared.imageMaxWidth,
+        ]
+        guard var cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        // Max pixel size bounds the long side; tall pictures may still be taller than 720.
+        if cgImage.height > CaMirrorShared.imageMaxHeight {
+            let scale = CGFloat(CaMirrorShared.imageMaxHeight) / CGFloat(cgImage.height)
+            let w = max(1, Int(CGFloat(cgImage.width) * scale)), h = CaMirrorShared.imageMaxHeight
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            ctx.interpolationQuality = .high
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+            guard let scaled = ctx.makeImage() else { return nil }
+            cgImage = scaled
+        }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, cgImage, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
+    }
+
     /// Registers / unregisters the app as a login item (System Settings › General › Login Items).
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
@@ -160,6 +254,10 @@ final class AppState: ObservableObject {
     }
 
     private func push() {
+        // Picture first, so switching to Image mode never shows a stale or missing picture.
+        if let held = VirtualCameraLink.currentImageID(), held != (imageJPEG == nil ? "" : imageID) {
+            VirtualCameraLink.sendImage(id: imageID, jpeg: imageJPEG)
+        }
         let ok = VirtualCameraLink.send(settings)
         if ok != cameraConnected { cameraConnected = ok }
     }
