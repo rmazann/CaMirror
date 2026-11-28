@@ -63,13 +63,27 @@ Shared/              Settings model shared by the app and the extension
 Config/              Info.plist and entitlement files
 ```
 
-## Requirements
+## Install
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask rmazann/tap/camirror
+```
+
+Or download `CaMirror-x.y.zip` from [Releases](https://github.com/rmazann/CaMirror/releases), unzip it and move **CaMirror.app** to `/Applications`. Builds are signed with Developer ID and notarized by Apple.
+
+On first launch, approve **CaMirror Camera** in **System Settings › General › Login Items & Extensions › Camera Extensions**, then choose **CaMirror Camera** in your video app.
+
+## Building from source
+
+### Requirements
 
 - macOS 14 Sonoma or later
 - Xcode 26 or later (the app icon uses the Icon Composer `.icon` format)
 - An Apple Developer account — camera system extensions must be signed with a team that has the System Extension capability
 
-## Building
+### Steps
 
 1. Clone the repository and open `CaMirror.xcodeproj`.
 2. In **Signing & Capabilities**, select your own team for both the `CaMirror` and `CaMirrorCamera` targets, and change the bundle identifiers (`com.ramazantutar.camirror`, `com.ramazantutar.camirror.Camera`) to your own.
