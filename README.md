@@ -13,6 +13,18 @@
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black">
   <img alt="Swift 5" src="https://img.shields.io/badge/Swift-5-orange">
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue">
+  <a href="https://github.com/rmazann/homebrew-tap"><img alt="Homebrew" src="https://img.shields.io/badge/Homebrew-rmazann%2Ftap-FBB040?logo=homebrew&logoColor=white"></a>
+  <a href="https://github.com/rmazann/CaMirror/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/rmazann/CaMirror"></a>
+</p>
+
+<p align="center"><b>Install with Homebrew</b></p>
+
+```bash
+brew install --cask rmazann/tap/camirror
+```
+
+<p align="center">
+  Signed with Developer ID and notarized by Apple · <a href="#install">other install options</a>
 </p>
 
 ---
